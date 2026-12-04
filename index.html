@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kelas Online (Demo)</title>
+<style>
+  :root { --bg:#111; --fg:#eee; --accent:#4c9aff; --danger:#e5534b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  #masuk { max-width: 420px; margin: 60px auto; padding: 24px; background:#1c1c1c; border-radius:12px; }
+  #masuk h1 { margin-top:0; font-size: 1.4rem; }
+  #masuk label { display:block; margin: 12px 0; font-size: .9rem; }
+  #masuk input, #masuk select { width:100%; padding:8px; margin-top:4px; border-radius:6px; border:1px solid #333; background:#0d0d0d; color:var(--fg); }
+  #masuk button { width:100%; padding:10px; margin-top:12px; border:0; border-radius:6px; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  #pesanMasuk { color: var(--danger); font-size:.85rem; min-height:1em; }
+  #ruang { display:grid; grid-template-columns: 1fr 320px; gap:12px; padding:12px; height:100vh; }
+  #ruang[hidden] { display:none; }
+  header { grid-column: 1 / -1; display:flex; align-items:center; gap:12px; }
+  header strong { flex:1; }
+  #status { font-size:.8rem; color:#aaa; }
+  #keluar { padding:6px 12px; border:1px solid #444; background:transparent; color:var(--fg); border-radius:6px; cursor:pointer; }
+  #panggung { position:relative; background:#000; border-radius:10px; overflow:hidden; display:flex; align-items:center; justify-content:center; min-height: 300px; }
+  #panggung video, #panggung canvas { max-width:100%; max-height:100%; }
+  #panggung video.remote { width: 48%; margin: 1%; border-radius:8px; }
+  #panggung video.remote.guru { width: 100%; }
+  #suara { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); padding:8px 16px; border:0; border-radius:20px; background:var(--accent); color:#fff; cursor:pointer; }
+  aside { background:#1c1c1c; border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:8px; overflow:hidden; }
+  aside h2 { font-size:.9rem; margin: 8px 0 4px; color:#aaa; }
+  #peserta { list-style:none; padding:0; margin:0; font-size:.85rem; max-height: 120px; overflow:auto; }
+  #peserta li { padding:2px 0; }
+  #chat { flex:1; overflow:auto; font-size:.85rem; background:#0d0d0d; border-radius:6px; padding:8px; min-height:100px; }
+  #chat .msg { margin-bottom:6px; }
+  #chat .msg b { color: var(--accent); }
+  #formChat { display:flex; gap:6px; }
+  #formChat input { flex:1; padding:6px; border-radius:6px; border:1px solid #333; background:#0d0d0d; color:var(--fg); }
+  #formChat button { padding:6px 12px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; }
+  #panelGuru button, #panelSiswa button { width:100%; padding:8px; margin:4px 0; border:0; border-radius:6px; background:#2a2a2a; color:var(--fg); cursor:pointer; font-size:.85rem; }
+  #panelGuru button:hover, #panelSiswa button:hover { background:#333; }
+  #daftarKamera { display:flex; flex-wrap:wrap; gap:4px; }
+  #daftarKamera button { width:auto; padding:4px 8px; font-size:.75rem; }
+  #daftarKamera button.aktif { background: var(--accent); color:#fff; }
+  #audioSiswa { display:none; }
+  @media (max-width: 800px) {
+    #ruang { grid-template-columns: 1fr; height:auto; }
+    aside { max-height: 40vh; }
+  }
+</style>
+</head>
+<body>
+<form id="masuk">
+  <h1>Kelas Online (Demo)</h1>
+  <p style="font-size:.8rem;color:#aaa;margin-top:-8px">Maksimal 8 orang per ruang. Untuk demo saja.</p>
+  <label>Nama <input id="nama" required maxlength="30"></label>
+  <label>Kelas <select id="kelas"></select></label>
+  <label>Kode kelas (minimal 8 karakter) <input id="kode" required minlength="8" maxlength="40" autocomplete="off"></label>
+  <label>Masuk sebagai
+    <select id="peran"><option value="siswa">Siswa</option><option value="guru">Guru</option></select>
+  </label>
+  <button id="btnMasuk">Masuk</button>
+  <p id="pesanMasuk" role="alert"></p>
+</form>
+
+<main id="ruang" hidden>
+  <header>
+    <strong id="judul"></strong>
+    <span id="status" role="status"></span>
+    <button type="button" id="keluar">Keluar</button>
+  </header>
+
+  <section id="panggung">
+    <video id="layar" autoplay playsinline muted hidden></video>
+    <button type="button" id="suara" hidden>Nyalakan suara</button>
+    <div id="audioSiswa"></div>
+  </section>
+
+  <aside>
+    <div id="panelGuru" hidden>
+      <h2>Webcam Guru</h2>
+      <button type="button" id="cariKamera">Cari webcam</button>
+      <div id="daftarKamera"></div>
+      <button type="button" id="mikGuru">Matikan mikrofon</button>
+      <h2>Peserta <span id="jumlah"></span></h2>
+      <ul id="peserta"></ul>
+    </div>
+    <div id="panelSiswa" hidden>
+      <button type="button" id="angkat">Angkat tangan</button>
+      <button type="button" id="stopKamera" hidden>Matikan kamera saya</button>
+    </div>
+    <h2>Chat</h2>
+    <div id="chat" aria-live="polite"></div>
+    <form id="formChat">
+      <input id="teks" maxlength="300" placeholder="Tulis pesan" autocomplete="off">
+      <button>Kirim</button>
+    </form>
+  </aside>
+</main>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  const MAX_PESERTA = 8;
+  const MAX_KAMERA_GURU = 5;
+
+  const $ = id => document.getElementById(id);
+
+  // ---------- util acak ----------
+  const acak = n => Math.random().toString(36).slice(2, 2 + n);
+
+  // ---------- isi pilihan kelas ----------
+  const selKelas = $('kelas');
+  for (let i = 1; i <= 20; i++) {
+    const o = document.createElement('option');
+    o.value = 'kelas-' + i;
+    o.textContent = 'Kelas ' + i;
+    selKelas.appendChild(o);
+  }
+
+  // ---------- state ----------
+  let peer = null;
+  let peran = 'siswa';
+  let nama = '';
+  let kodeKelas = '';
+  let ruangId = '';
+  let peerHostId = '';
+  let koneksi = new Map(); // peerId -> DataConnection
+  let panggilan = new Map(); // peerId -> MediaConnection
+  let streamsJauh = new Map(); // peerId -> MediaStream
+  let kameraLokal = []; // { deviceId, stream, videoEl }
+  let streamMik = null;
+  let mikrofonAktif = true;
+  let sudahMasuk = false;
+
+  // ---------- elemen ----------
+  const panggung = $('panggung');
+  const layar = $('layar');
+  const statusEl = $('status');
+  const judulEl = $('judul');
+  const chatEl = $('chat');
+  const pesertaEl = $('peserta');
+  const jumlahEl = $('jumlah');
+  const pesanMasuk = $('pesanMasuk');
+
+  // ---------- helper UI ----------
+  function setStatus(t) { statusEl.textContent = t; }
+
+  function tambahChat(dari, teks) {
+    const d = document.createElement('div');
+    d.className = 'msg';
+    const b = document.createElement('b');
+    b.textContent = dari + ': ';
+    d.appendChild(b);
+    d.appendChild(document.createTextNode(teks));
+    chatEl.appendChild(d);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function renderPeserta() {
+    pesertaEl.innerHTML = '';
+    const daftar = [...koneksi.keys()];
+    daftar.forEach(id => {
+      const li = document.createElement('li');
+      li.textContent = id === peer?.id ? '(saya)' : id.slice(0, 8);
+      pesertaEl.appendChild(li);
+    });
+    jumlahEl.textContent = '(' + daftar.length + ')';
+  }
+
+  // ---------- kanvas/video tampilan ----------
+  function pastikanVideoRemote(peerId, stream) {
+    let v = document.querySelector('video[data-peer="' + CSS.escape(peerId) + '"]');
+    if (!v) {
+      v = document.createElement('video');
+      v.autoplay = true;
+      v.playsInline = true;
+      v.muted = true;
+      v.className = 'remote';
+      v.dataset.peer = peerId;
+      panggung.appendChild(v);
+    }
+    v.srcObject = stream;
+    v.play().catch(() => {});
+    streamsJauh.set(peerId, stream);
+  }
+
+  function hapusVideoRemote(peerId) {
+    const v = document.querySelector('video[data-peer="' + CSS.escape(peerId) + '"]');
+    if (v) v.remove();
+    streamsJauh.delete(peerId);
+  }
+
+  // ---------- masuk ----------
+  $('masuk').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    pesanMasuk.textContent = '';
+    nama = $('nama').value.trim();
+    kodeKelas = $('kode').value.trim();
+    peran = $('peran').value;
+    if (!nama || kodeKelas.length < 8) {
+      pesanMasuk.textContent = 'Nama dan kode kelas (min 8 karakter) wajib diisi.';
+      return;
+    }
+    if (sudahMasuk) return;
+    sudahMasuk = true;
+    $('btnMasuk').disabled = true;
+    $('btnMasuk').textContent = 'Menghubungkan...';
+
+    ruangId = 'kelas-' + kodeKelas.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20);
+
+    // guru menjadi host; siswa menunggu guru
+    peerHostId = peran === 'guru' ? ruangId + '-guru' : ruangId + '-guru';
+
+    try {
+      peer = new Peer(peran === 'guru' ? peerHostId : undefined, { debug: 1 });
+    } catch (err) {
+      gagalMasuk('Gagal membuat Peer: ' + err.message);
+      return;
+    }
+
+    peer.on('open', (id) => {
+      console.log('Peer terbuka:', id);
+      if (peran === 'guru') {
+        bukaRuangGuru();
+      } else {
+        hubungiGuru();
+      }
+    });
+
+    peer.on('error', (err) => {
+      console.error('Peer error:', err);
+      if (err.type === 'unavailable-id') {
+        gagalMasuk('Kode kelas sudah dipakai guru lain. Ganti kode.');
+      } else if (err.type === 'peer-unavailable') {
+        setStatus('Guru belum online. Menunggu...');
+        // coba lagi tiap 3 detik
+        setTimeout(hubungiGuru, 3000);
+      } else {
+        setStatus('Error: ' + err.type);
+      }
+    });
+
+    peer.on('call', (call) => {
+      // terima panggilan video dari guru / siswa lain
+      call.answer(); // tanpa stream lokal dulu
+      call.on('stream', (stream) => {
+        pastikanVideoRemote(call.peer, stream);
+      });
+      call.on('close', () => hapusVideoRemote(call.peer));
+      panggilan.set(call.peer, call);
+    });
+
+    peer.on('connection', (conn) => {
+      // siswa menerima koneksi data dari guru / siswa lain
+      terimaKoneksi(conn);
+    });
+  });
+
+  function gagalMasuk(msg) {
+    sudahMasuk = false;
+    $('btnMasuk').disabled = false;
+    $('btnMasuk').textContent = 'Masuk';
+    pesanMasuk.textContent = msg;
+    if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
+  }
+
+  // ---------- guru ----------
+  function bukaRuangGuru() {
+    $('masuk').hidden = true;
+    $('ruang').hidden = false;
+    $('panelGuru').hidden = false;
+    $('panelSiswa').hidden = true;
+    judulEl.textContent = 'Guru — ' + ruangId;
+    setStatus('Online. Menunggu siswa...');
+    renderPeserta();
+    cariWebcam();
+  }
+
+  // ---------- siswa ----------
+  function hubungiGuru() {
+    if (!peer || peer.destroyed) return;
+    const conn = peer.connect(peerHostId, { reliable: true });
+    terimaKoneksi(conn, true);
+  }
+
+  function terimaKoneksi(conn, dariSiswa = false) {
+    conn.on('open', () => {
+      koneksi.set(conn.peer, conn);
+      renderPeserta();
+
+      // siswa pertama kali terhubung: minta izin
+      if (dariSiswa) {
+        $('masuk').hidden = true;
+        $('ruang').hidden = false;
+        $('panelGuru').hidden = true;
+        $('panelSiswa').hidden = false;
+        judulEl.textContent = 'Siswa — ' + ruangId;
+        setStatus('Terhubung ke guru.');
+        conn.send({ tipe: 'perkenalan', nama, peran });
+        // minta kamera sendiri
+        mintaKameraSiswa();
+      }
+      if (peran === 'guru' && conn.peer !== peerHostId) {
+        // guru mencatat siswa; batasi jumlah
+        if (koneksi.size > MAX_PESERTA) {
+          conn.send({ tipe: 'ditolak', alasan: 'Ruang penuh (maks ' + MAX_PESERTA + ').' });
+          conn.close();
+          return;
+        }
+        conn.send({ tipe: 'disetujui', namaGuru: nama });
+        // kirim daftar peserta yang sudah ada
+        conn.send({ tipe: 'daftar', peserta: [...koneksi.keys()] });
+        // mulai panggil siswa ini dengan kamera guru
+        panggilDenganKameraGuru(conn.peer);
+      }
+    });
+
+    conn.on('data', (data) => {
+      if (!data || typeof data !== 'object') return;
+      switch (data.tipe) {
+        case 'perkenalan':
+          tambahChat(data.nama, '(bergabung)');
+          renderPeserta();
+          break;
+        case 'chat':
+          tambahChat(data.nama, data.teks);
+          // teruskan ke semua (kecuali pengirim)
+          if (peran === 'guru') {
+            koneksi.forEach((c, id) => { if (id !== conn.peer) c.send(data); });
+          }
+          break;
+        case 'angkat':
+          tambahChat(data.nama, '✋ mengangkat tangan');
+          break;
+        case 'ditolak':
+          alert(data.alasan);
+          keluarRuang();
+          break;
+        case 'kamera':
+          // guru memberi tahu deviceId yang dipakai
+          break;
+      }
+    });
+
+    conn.on('close', () => {
+      koneksi.delete(conn.peer);
+      hapusVideoRemote(conn.peer);
+      renderPeserta();
+    });
+
+    conn.on('error', (e) => console.warn('conn error', e));
+
+    if (!dariSiswa) {
+      // sudah ada di koneksi map? tambahkan
+      koneksi.set(conn.peer, conn);
+      renderPeserta();
+    }
+  }
+
+  // ---------- siswa: kamera sendiri ----------
+  async function mintaKameraSiswa() {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      streamMik = s;
+      // tampilkan video lokal sebagai preview kecil
+      const v = document.createElement('video');
+      v.autoplay = true; v.playsInline = true; v.muted = true;
+      v.className = 'remote';
+      v.dataset.peer = 'lokal';
+      v.style.position = 'absolute';
+      v.style.bottom = '8px';
+      v.style.right = '8px';
+      v.style.width = '120px';
+      v.srcObject = s;
+      panggung.appendChild(v);
+      $('stopKamera').hidden = false;
+    } catch (e) {
+      setStatus('Kamera/mik tidak tersedia: ' + e.message);
+    }
+  }
+
+  $('stopKamera').addEventListener('click', () => {
+    if (streamMik) {
+      streamMik.getTracks().forEach(t => t.stop());
+      streamMik = null;
+    }
+    const v = document.querySelector('video[data-peer="lokal"]');
+    if (v) v.remove();
+    $('stopKamera').hidden = true;
+  });
+
+  $('angkat').addEventListener('click', () => {
+    koneksi.forEach(c => c.send({ tipe: 'angkat', nama }));
+    tambahChat(nama, '✋ mengangkat tangan');
+  });
+
+  // ---------- guru: multi kamera ----------
+  async function cariWebcam() {
+    const daftar = $('daftarKamera');
+    daftar.innerHTML = '';
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      const cams = devs.filter(d => d.kind === 'videoinput');
+      if (!cams.length) { daftar.textContent = 'Tidak ada kamera.'; return; }
+      cams.slice(0, MAX_KAMERA_GURU).forEach((cam, i) => {
+        const b = document.createElement('button');
+        b.textContent = cam.label || ('Kamera ' + (i + 1));
+        b.addEventListener('click', () => nyalakanKameraGuru(cam.deviceId, b));
+        daftar.appendChild(b);
+      });
+    } catch (e) {
+      daftar.textContent = 'Gagal enumerasi: ' + e.message;
+    }
+  }
+
+  async function nyalakanKameraGuru(deviceId, tombol) {
+    // cek sudah aktif
+    if (kameraLokal.some(k => k.deviceId === deviceId)) {
+      // matikan
+      const idx = kameraLokal.findIndex(k => k.deviceId === deviceId);
+      const k = kameraLokal[idx];
+      k.stream.getTracks().forEach(t => t.stop());
+      if (k.videoEl) k.videoEl.remove();
+      kameraLokal.splice(idx, 1);
+      tombol.classList.remove('aktif');
+      // kirim update ke siswa
+      kirimKameraKeSiswa();
+      return;
+    }
+    if (kameraLokal.length >= MAX_KAMERA_GURU) {
+      alert('Maksimal ' + MAX_KAMERA_GURU + ' kamera.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: deviceId } },
+        audio: false
+      });
+      const v = document.createElement('video');
+      v.autoplay = true; v.playsInline = true; v.muted = true;
+      v.className = 'remote guru';
+      v.dataset.peer = 'guru-' + deviceId;
+      v.style.width = '32%';
+      v.srcObject = stream;
+      panggung.appendChild(v);
+      kameraLokal.push({ deviceId, stream, videoEl: v });
+      tombol.classList.add('aktif');
+      kirimKameraKeSiswa();
+    } catch (e) {
+      alert('Gagal membuka kamera: ' + e.message);
+    }
+  }
+
+  function gabungStreamGuru() {
+    // gabungkan semua track video dari kamera guru ke satu MediaStream
+    const s = new MediaStream();
+    kameraLokal.forEach(k => {
+      k.stream.getVideoTracks().forEach(t => s.addTrack(t));
+    });
+    return s;
+  }
+
+  function panggilDenganKameraGuru(peerId) {
+    const s = gabungStreamGuru();
+    if (!s.getVideoTracks().length) {
+      // belum ada kamera; nanti kirim ulang saat kamera dinyalakan
+      return;
+    }
+    const call = peer.call(peerId, s);
+    if (call) {
+      call.on('stream', (remote) => pastikanVideoRemote(peerId, remote));
+      panggilan.set(peerId, call);
+    }
+  }
+
+  function kirimKameraKeSiswa() {
+    if (peran !== 'guru') return;
+    koneksi.forEach((conn, peerId) => {
+      if (conn.peer === peerHostId) return;
+      const s = gabungStreamGuru();
+      if (!s.getVideoTracks().length) return;
+      const call = peer.call(peerId, s);
+      if (call) {
+        call.on('stream', (remote) => pastikanVideoRemote(peerId, remote));
+        panggilan.set(peerId, call);
+      }
+    });
+  }
+
+  $('cariKamera').addEventListener('click', cariWebcam);
+  $('mikGuru').addEventListener('click', () => {
+    mikrofonAktif = !mikrofonAktif;
+    $('mikGuru').textContent = mikrofonAktif ? 'Matikan mikrofon' : 'Nyalakan mikrofon';
+    // toggle track audio guru (jika ada)
+  });
+
+  // ---------- chat ----------
+  $('formChat').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const teks = $('teks').value.trim();
+    if (!teks) return;
+    $('teks').value = '';
+    const data = { tipe: 'chat', nama, teks };
+    tambahChat(nama, teks);
+    if (peran === 'guru') {
+      koneksi.forEach(c => c.send(data));
+    } else {
+      // siswa kirim ke guru; guru yang meneruskan
+      koneksi.forEach(c => {
+        if (c.peer === peerHostId) c.send(data);
+      });
+    }
+  });
+
+  // ---------- keluar ----------
+  function keluarRuang() {
+    koneksi.forEach(c => { try { c.close(); } catch (_) {} });
+    panggilan.forEach(c => { try { c.close(); } catch (_) {} });
+    kameraLokal.forEach(k => k.stream.getTracks().forEach(t => t.stop()));
+    if (streamMik) streamMik.getTracks().forEach(t => t.stop());
+    koneksi.clear(); panggilan.clear();
+    streamsJauh.clear();
+    if (peer) { try { peer.destroy(); } catch (_) {} peer = null; }
+    sudahMasuk = false;
+    $('ruang').hidden = true;
+    $('masuk').hidden = false;
+    $('btnMasuk').disabled = false;
+    $('btnMasuk').textContent = 'Masuk';
+    panggung.querySelectorAll('video').forEach(v => v.remove());
+    chatEl.innerHTML = '';
+    pesertaEl.innerHTML = '';
+    jumlahEl.textContent = '';
+    setStatus('');
+  }
+  $('keluar').addEventListener('click', keluarRuang);
+
+  // ---------- suara browser ----------
+  $('suara').addEventListener('click', () => {
+    layar.muted = false;
+    layar.play().catch(() => {});
+    $('suara').hidden = true;
+  });
+})();
+</script>
+</body>
+</html>
